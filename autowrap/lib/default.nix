@@ -31,6 +31,7 @@ let
             printf 'exec %s %s "$@"\n' ${lib.escapeShellArg invocationText} "$guest_path"
           } > "$dest_path"
           chmod +x "$dest_path"
+          printf '%s\n' "$guest_path" >> "$NIX_BUILD_TOP/wrapped-executables"
         }
       '';
     };
@@ -86,10 +87,10 @@ rec {
     if drv ? overrideAttrs then
       drv.overrideAttrs (old: {
         meta = (old.meta or { }) // {
-          fexwrapped = (old.meta.fexwrapped or { }) // fexMeta;
+          fexwrapped = ((old.meta or { }).fexwrapped or { }) // fexMeta;
         };
         passthru = (old.passthru or { }) // {
-          fexwrapped = (old.passthru.fexwrapped or { }) // fexMeta;
+          fexwrapped = ((old.passthru or { }).fexwrapped or { }) // fexMeta;
         };
       })
     else
@@ -107,6 +108,8 @@ rec {
     name,
     guest,
     source ? "autowrap",
+    status ? "wrapped",
+    reason ? null,
     env ? { },
     argv0 ? null,
     args ? [ ],
@@ -189,7 +192,7 @@ rec {
           guestSystem = guestSystem;
           backend = backend.name;
           source = source;
-          status = "wrapped";
+          inherit status reason;
         } // (meta.fexwrapped or { });
       in
       pkgs.stdenvNoCC.mkDerivation {
@@ -203,6 +206,7 @@ rec {
         nativeBuildInputs = [ pkgs.file pkgs.findutils ];
         buildCommand = ''
           set -euo pipefail
+          : > "$NIX_BUILD_TOP/wrapped-executables"
           if [ ! -x ${lib.escapeShellArg backend.interpreter} ]; then
             echo ${lib.escapeShellArg "nixpkgs-fexwrapped: interpreter not found: ${backend.interpreter}"} >&2
             exit 1
@@ -210,6 +214,15 @@ rec {
           ${parts.emitWrapper}
           ${mirrorOutput}
           ${outputCommands}
+          if [ -n "''${out:-}" ]; then
+            mkdir -p "$out/share/nixpkgs-fexwrapped"
+            cp "$NIX_BUILD_TOP/wrapped-executables" "$out/share/nixpkgs-fexwrapped/wrapped-executables"
+            if [ -s "$NIX_BUILD_TOP/wrapped-executables" ]; then
+              printf '%s\n' "wrapped" > "$out/share/nixpkgs-fexwrapped/status"
+            else
+              printf '%s\n' "no-x86-executables" > "$out/share/nixpkgs-fexwrapped/status"
+            fi
+          fi
         '';
         meta = (guest.meta or { }) // meta // {
           platforms = [ hostSystem ];

@@ -97,6 +97,8 @@ let
     fexInput ? fex,
     manifest ? null,
     inventory ? null,
+    checkHostDrv ? false,
+    checkGuestDrv ? false,
     customDir ? ../custom,
     overridesDir ? ../custom-overrides,
   }:
@@ -112,7 +114,7 @@ let
             guestPkgs = guestBase;
             inherit (target) hostSystem guestSystem;
             nixpkgsRev = nixpkgs.rev or null;
-            inherit manifest;
+            inherit manifest checkHostDrv checkGuestDrv;
           };
 
       customFiles = discoverModules customDir;
@@ -142,6 +144,8 @@ let
           guestPkgs = guestBase;
           guest = safeGet guestBase name;
           inherit name;
+          hostSystem = target.hostSystem;
+          guestSystem = target.guestSystem;
           fex = backend;
           rootfs = baseRootfs;
           helpers = customLib;
@@ -177,6 +181,8 @@ let
           native = safeGet prev name;
           guest = safeGet guestBase name;
           inherit name;
+          hostSystem = target.hostSystem;
+          guestSystem = target.guestSystem;
           fex = backend;
           rootfs = baseRootfs;
           helpers = overridesLib;

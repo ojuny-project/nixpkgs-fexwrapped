@@ -2,7 +2,7 @@
 let
   tryEval = builtins.tryEval;
 
-  probeGuest = { guestPkgs, name }:
+  probeGuest = { guestPkgs, name, checkDrv ? false }:
     let packageResult = tryEval guestPkgs.${name}; in
     if !packageResult.success then
       {
@@ -16,8 +16,11 @@ let
         inherit name;
       }
     else
-      let package = packageResult.value;
-          drvResult = tryEval package.drvPath;
+      let
+        package = packageResult.value;
+        drvResult =
+          if checkDrv then tryEval package.drvPath
+          else { success = true; value = null; };
       in
       if !drvResult.success then
         {
@@ -30,11 +33,12 @@ let
         {
           kind = "candidate";
           inherit name;
-          guestDrvPath = builtins.unsafeDiscardStringContext drvResult.value;
+          guestDrvPath =
+            if checkDrv then builtins.unsafeDiscardStringContext drvResult.value else null;
           pname = if pnameResult.success then pnameResult.value else null;
         };
 
-  probeHost = { hostPkgs, name, platform, checkDrv ? true }:
+  probeHost = { hostPkgs, name, platform, checkDrv ? false }:
     if !(builtins.hasAttr name hostPkgs) then
       {
         status = "non-native";
@@ -83,11 +87,15 @@ let
     guestPkgs,
     hostSystem,
     guestSystem,
-    checkHostDrv ? true,
+    checkHostDrv ? false,
+    checkGuestDrv ? false,
   }:
     let
       guestNames = builtins.attrNames guestPkgs;
-      guestProbes = map (name: probeGuest { inherit guestPkgs name; }) guestNames;
+      guestProbes = map (name: probeGuest {
+        inherit guestPkgs name;
+        checkDrv = checkGuestDrv;
+      }) guestNames;
       ignored = map (probe: probe.name) (builtins.filter (probe: probe.kind == "not-derivation") guestProbes);
       guestFailures = builtins.filter
         (probe: probe.kind == "guest-eval-error" || probe.kind == "guest-drv-error")
@@ -113,16 +121,24 @@ let
         }
       ) candidates);
 
-      groups = builtins.foldl' (acc: name:
-        let
-          key = builtins.unsafeDiscardStringContext packages.${name}.guestDrvPath;
-        in
-        acc // {
-          ${key} = (acc.${key} or [ ]) ++ [ name ];
-        }
-      ) { } (builtins.attrNames packages);
+      groups =
+        if checkGuestDrv then
+          builtins.foldl' (acc: name:
+            let
+              key = builtins.unsafeDiscardStringContext packages.${name}.guestDrvPath;
+            in
+            acc // {
+              ${key} = (acc.${key} or [ ]) ++ [ name ];
+            }
+          ) { } (builtins.attrNames packages)
+        else
+          { };
 
-      groupList = map (key: groups.${key}) (builtins.attrNames groups);
+      groupList =
+        if checkGuestDrv then
+          map (key: groups.${key}) (builtins.attrNames groups)
+        else
+          map (name: [ name ]) (builtins.attrNames packages);
       chooseCanonical = names:
         let matchingPname = builtins.filter
           (name: (packages.${name}.pname or null) == name)
@@ -138,15 +154,19 @@ let
         inherit members;
       }) groupList;
 
-      aliasEntries = builtins.concatMap
-        (group:
-          map
-            (member: {
-              name = member;
-              value = group.canonical;
-            })
-            (builtins.filter (member: member != group.canonical) group.members))
-        canonicalGroups;
+      aliasEntries =
+        if checkGuestDrv then
+          builtins.concatMap
+            (group:
+              map
+                (member: {
+                  name = member;
+                  value = group.canonical;
+                })
+                (builtins.filter (member: member != group.canonical) group.members))
+            canonicalGroups
+        else
+          [ ];
       aliases = builtins.listToAttrs aliasEntries;
 
       canonicalNames = map (group: group.canonical) canonicalGroups;
@@ -176,7 +196,8 @@ in
     guestSystem,
     nixpkgsRev ? null,
     manifest ? null,
-    checkHostDrv ? true,
+    checkHostDrv ? false,
+    checkGuestDrv ? false,
   }:
     let manifestMatches =
       manifest != null
@@ -188,7 +209,7 @@ in
       manifest
     else
       liveInventory {
-        inherit hostPkgs guestPkgs hostSystem guestSystem checkHostDrv;
+        inherit hostPkgs guestPkgs hostSystem guestSystem checkHostDrv checkGuestDrv;
       } // {
         inherit nixpkgsRev;
       };
