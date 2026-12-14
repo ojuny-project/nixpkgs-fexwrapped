@@ -2,7 +2,7 @@
 let
   tryEval = builtins.tryEval;
 
-  probeGuest = { guestPkgs, name, checkDrv ? false }:
+  probeGuest = { guestPkgs, guestPlatform ? guestPkgs.stdenv.hostPlatform, name, checkDrv ? false }:
     let packageResult = tryEval guestPkgs.${name}; in
     if !packageResult.success then
       {
@@ -18,25 +18,52 @@ let
     else
       let
         package = packageResult.value;
-        drvResult =
-          if checkDrv then tryEval package.drvPath
-          else { success = true; value = null; };
+        guestCheck = tryEval (
+          if !(lib.meta.availableOn guestPlatform package) then
+            {
+              kind = "guest-unavailable";
+              reason = "platform-unsupported";
+            }
+          else if (package.meta or { }).broken or false then
+            {
+              kind = "guest-unavailable";
+              reason = "broken";
+            }
+          else
+            {
+              kind = "guest-available";
+            }
+        );
       in
-      if !drvResult.success then
+      if !guestCheck.success then
         {
-          kind = "guest-drv-error";
+          kind = "guest-eval-error";
           inherit name;
-          message = drvResult.value;
+          message = guestCheck.value;
         }
+      else if guestCheck.value.kind == "guest-unavailable" then
+        guestCheck.value // { inherit name; }
       else
-        let pnameResult = tryEval ((package.meta or { }).pname or null); in
-        {
-          kind = "candidate";
-          inherit name;
-          guestDrvPath =
-            if checkDrv then builtins.unsafeDiscardStringContext drvResult.value else null;
-          pname = if pnameResult.success then pnameResult.value else null;
-        };
+        let
+          drvResult =
+            if checkDrv then tryEval package.drvPath
+            else { success = true; value = null; };
+        in
+        if !drvResult.success then
+          {
+            kind = "guest-drv-error";
+            inherit name;
+            message = drvResult.value;
+          }
+        else
+          let pnameResult = tryEval ((package.meta or { }).pname or null); in
+          {
+            kind = "candidate";
+            inherit name;
+            guestDrvPath =
+              if checkDrv then builtins.unsafeDiscardStringContext drvResult.value else null;
+            pname = if pnameResult.success then pnameResult.value else null;
+          };
 
   probeHost = { hostPkgs, name, platform, checkDrv ? false }:
     if !(builtins.hasAttr name hostPkgs) then
@@ -97,6 +124,7 @@ let
         checkDrv = checkGuestDrv;
       }) guestNames;
       ignored = map (probe: probe.name) (builtins.filter (probe: probe.kind == "not-derivation") guestProbes);
+      guestUnavailable = builtins.filter (probe: probe.kind == "guest-unavailable") guestProbes;
       guestFailures = builtins.filter
         (probe: probe.kind == "guest-eval-error" || probe.kind == "guest-drv-error")
         guestProbes;
@@ -177,7 +205,7 @@ let
     in
     {
       inherit hostSystem guestSystem;
-      inherit packages aliases ignored guestFailures;
+      inherit packages aliases ignored guestUnavailable guestFailures;
       inherit nativeNames nonNativeNames;
       nativeSet = toSet nativeNames;
       nonNativeSet = toSet nonNativeNames;
