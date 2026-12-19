@@ -244,7 +244,12 @@ let
 
   x86Pkgs = nixpkgs.legacyPackages.x86_64-linux;
   aarch64Base = nixpkgs.legacyPackages.aarch64-linux;
-  guestBase = nixpkgs.legacyPackages.x86_64-linux;
+  # Inventory probing touches every guest attribute; Nixpkgs deprecated aliases
+  # warn on access, so keep the guest set on current attribute names only.
+  guestBase = import nixpkgs {
+    system = "x86_64-linux";
+    config.allowAliases = false;
+  };
 
   overlay = final: prev:
     let system = prev.stdenv.hostPlatform.system; in
