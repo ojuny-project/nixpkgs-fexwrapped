@@ -1,4 +1,4 @@
-{ lib, hostPkgs ? null, fexInput, hostSystem, packageAttr ? "default", interpreterName ? "FEXInterpreter" }:
+{ lib, hostPkgs ? null, fexInput, hostSystem, packageAttr ? "default", interpreterName ? "FEX" }:
 let
   hostPackages =
     if builtins.hasAttr "packages" fexInput && builtins.hasAttr hostSystem fexInput.packages then

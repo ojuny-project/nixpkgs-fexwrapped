@@ -21,7 +21,7 @@ let
       backendOptions = {
         fex = {
           packageAttr = "default";
-          interpreterName = "FEXInterpreter";
+          interpreterName = "FEX";
         };
       };
     };
@@ -75,7 +75,7 @@ let
         fexInput = fexInput;
         hostSystem = target.hostSystem;
         packageAttr = target.backendOptions.fex.packageAttr or "default";
-        interpreterName = target.backendOptions.fex.interpreterName or "FEXInterpreter";
+        interpreterName = target.backendOptions.fex.interpreterName or "FEX";
       }
     else
       throw "nixpkgs-fexwrapped: unknown backend ${target.backend}";
